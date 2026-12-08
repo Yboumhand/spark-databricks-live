@@ -1,58 +1,78 @@
-# Apache Spark & Databricks: Live Session
+# NYC Taxi Analytics on Databricks 🚕
 
-Material for the **DataMaroc Bootcamps** live (Facebook · LinkedIn · YouTube), Sunday 1 Nov 2026, 19:00 UTC.
-Speakers: **Marouane Ghoulami** (Senior Data Engineer), **Mohammed Errakho** (Senior Data Engineer · Tech Lead).
+**End-to-end data engineering project**: raw CSV trip files arrive every day → they are ingested incrementally, validated, and served as governed, business-ready tables. Built with **Apache Spark**, **Lakeflow Spark Declarative Pipelines** (Auto Loader, medallion architecture) and **Unity Catalog** on Databricks.
 
-| Folder | What's inside |
+> Author: Yassine Boumhand · Data & Software Engineering @ ENSAKH
+
+## 🗂️ Portfolio project card
+
+| Field | Details |
 |---|---|
-| [`slides/`](slides/) | The presentation (17 slides, speaker notes included) |
-| [`lab/`](lab/) | The hands-on lab: notebooks + the Lakeflow pipeline |
-| [`cover/`](cover/) | Announcement visuals (16:9 and 4:5) |
+| **Problem** | A taxi operations team receives raw trip files daily and needs per-day KPIs — number of trips, revenue, average fare — plus the busiest pickup zones. Some rows arrive corrupted (negative fares, zero distances, impossible timestamps), and analysts must only access the final, validated tables. |
+| **Data** | `samples.nyctaxi.trips` — 21,932 NYC TLC yellow-taxi trips (Jan 1 → Feb 29 2016, 128 pickup ZIP codes), available in every Databricks workspace. The setup notebook exports it as CSV *batches* into a Unity Catalog Volume to simulate real daily file drops — nothing to download. Limits: a small 6-column sample, ZIP-level geography only, 2016 data. |
+| **Method** | Medallion architecture on Lakeflow Spark Declarative Pipelines: Auto Loader ingests CSVs into a **bronze** streaming table; a **silver** streaming table casts types, derives features and enforces data-quality expectations (`expect_or_drop`); two **gold** materialized views serve daily KPIs and top pickup ZIPs. Unity Catalog governs everything (catalog → schema → volume → tables, GRANTs, lineage). |
+| **Result** | Incremental end-to-end: on the second run, Auto Loader read **only the newly arrived files** (none of batch 01 was reprocessed) and the expectations quarantined **3/3 of the deliberately corrupted rows**, while the gold views refreshed automatically — bad data never reached the analytics layer. |
+| **Limitations** | Sample dataset at learning scale; no production orchestration schedule or alerting yet; no CI/CD (Declarative Automation Bundles) or automated tests; geography limited to ZIP codes. |
+| **Learning** | Lazy evaluation, jobs/stages/shuffles and how to read `explain()`; why Auto Loader is incremental by design; how declarative pipelines build the DAG from declared tables; data-quality expectations vs. fail-fast; Unity Catalog governance and lineage in practice. |
 
-## The plan (~1h30)
+## 🏗️ System design
 
-| Part | Time | What |
-|---|---|---|
-| Concepts | ~35 min | 15 slides: why Spark (Hadoop was too slow), architecture, how code executes, Databricks, Unity Catalog, Lakeflow |
-| Live lab | ~45 min | Build the pipeline in Databricks, with 3 audience challenges |
-| Q&A | rest | |
+```mermaid
+flowchart LR
+    CSV["Raw CSV drops<br/>batch_01 / batch_02"]
 
-## The lab
+    subgraph UC["Unity Catalog · live_spark_lab.nyc_taxi"]
+        VOL[("UC Volume<br/>raw/trips/")]
+        BRONZE["🥉 bronze_trips<br/>streaming table · Auto Loader"]
+        SILVER["🥈 silver_trips<br/>streaming table<br/>+ data-quality expectations"]
+        KPI["🥇 gold_daily_kpis<br/>materialized view"]
+        TOP["🥇 gold_top_pickup_zips<br/>materialized view"]
+    end
 
-**Problem:** the NYC taxi operations team gets raw trip files every day and wants, per day: trips, revenue,
-average fare, plus the busiest pickup zones. Some rows are dirty, and analysts should only see the final tables.
+    ANA["Analysts & dashboards<br/>GRANT SELECT on gold only"]
 
-**Data:** `samples.nyctaxi.trips`, built into every Databricks workspace. `00_setup` exports it as CSV files into a
-Unity Catalog Volume to simulate daily file drops, so there's nothing to download.
-
+    CSV --> VOL -->|"cloudFiles — reads only new files"| BRONZE --> SILVER
+    SILVER --> KPI
+    SILVER --> TOP
+    ANA --> KPI
+    ANA --> TOP
 ```
-/Volumes/live_spark_lab/nyc_taxi/raw/trips/*.csv
-        │  Auto Loader
-        ▼
-bronze_trips (streaming table) ─► silver_trips (streaming table + expectations)
-                                        ├─► gold_daily_kpis       (materialized view)
-                                        └─► gold_top_pickup_zips  (materialized view)
-All objects live in Unity Catalog: live_spark_lab.nyc_taxi
+
+**Medallion layers**
+
+* 🥉 **Bronze** — raw data exactly as it arrived, plus lineage metadata (`source_file`, `ingested_at`).
+* 🥈 **Silver** — typed columns, derived features (`trip_minutes`, `pickup_date`) and 4 expectations: invalid rows are **dropped** (negative fare, zero distance, dropoff before pickup) or flagged (missing ZIP, warn-only).
+* 🥇 **Gold** — two materialized views refreshed by the pipeline: daily KPIs and the top-10 pickup ZIPs.
+
+## 📁 Project structure
+
+```text
+lab/
+├── 00_setup.py                    # creates catalog, schema, volume; lands batch 01
+├── 01_spark_under_the_hood.py     # lazy evaluation, explain(), jobs & stages, shuffles
+├── 02_new_data_arrives.py         # lands batch 02 (new data + dirty rows); incremental demo
+├── 03_unity_catalog.sql           # query gold, inspect expectations, GRANTs, lineage
+├── 99_reset.py                    # optional: reset the lab to day 1
+└── pipeline/
+    └── nyc_taxi_pipeline.py       # the declarative pipeline (source of the ETL pipeline)
+cover/                             # project visuals
 ```
 
-### Run it
-
-Import this repo into your workspace (**Workspace → Create → Git folder**, paste the repo URL), then:
-
-1. **`lab/00_setup`**: creates the catalog `live_spark_lab`, schema `nyc_taxi` and volume `raw`, then lands batch 01 of the files.
-   *No permission to create a catalog? Use an existing one (e.g. `workspace`) and update the name in the notebooks and the pipeline file.*
-2. **`lab/01_spark_under_the_hood`**: shows lazy evaluation, `explain()`, shuffles, jobs and stages.
-3. **Create the pipeline**: **Jobs & Pipelines → Create → ETL pipeline**
-   - Default catalog: `live_spark_lab`, default schema: `nyc_taxi`
-   - Source code: the notebook `lab/pipeline/nyc_taxi_pipeline` (add it with **Add existing assets**, or set it in **Settings → Source code**). Don't run its cells yourself: the pipeline runs it.
-   - Serverless compute → **Run pipeline**
-4. **`lab/02_new_data_arrives`**: lands batch 02 (the last 7 days + 3 dirty rows). **Run the pipeline again**:
-   only the new files are read, and the dirty rows are dropped (see the *Data quality* tab of `silver_trips`).
-5. **`lab/03_unity_catalog`**: query gold, check expectations in the event log, read the volume, `GRANT`, open the lineage graph.
-
-6. **`lab/99_reset`** (optional): puts the lab back to day 1 (only batch 01) so you can run it again.
-
-**Live challenges**: each notebook has a "guess before you run" moment for the audience, plus a bonus
-"break it on purpose" step (`expect_or_fail`) in `02_new_data_arrives`.
+## 🚀 Run it yourself
 
 Everything runs on serverless compute, so it works with the free **Databricks Free Edition**.
+
+1. Import this repo: **Workspace → Create → Git folder**, paste this repository's URL.
+2. Run **`lab/00_setup`** — creates `live_spark_lab.nyc_taxi` and lands batch 01.
+   *No permission to create a catalog? Use an existing one (e.g. `workspace`) and update the name in the notebooks and the pipeline file.*
+3. Explore Spark internals in **`lab/01_spark_under_the_hood`**.
+4. Create the pipeline: **Jobs & Pipelines → Create → ETL pipeline** — default catalog `live_spark_lab`, schema `nyc_taxi`, source code = `lab/pipeline/nyc_taxi_pipeline`. Then **Run pipeline**.
+5. Run **`lab/02_new_data_arrives`** (lands batch 02 + 3 dirty rows), then **Run pipeline** again — watch Auto Loader read only the new files and the expectations drop the bad rows (see the *Data quality* tab of `silver_trips`).
+6. Finish with **`lab/03_unity_catalog`**: query the gold tables, inspect the data-quality event log, try `GRANT`s and open the lineage graph.
+7. Optional: **`lab/99_reset`** puts the project back to day 1 so you can run it again.
+
+💡 **Bonus**: in `lab/pipeline/nyc_taxi_pipeline`, switch `@dp.expect_or_drop` to `@dp.expect_or_fail` and run a full refresh — the pipeline **fails fast** instead of letting bad data through.
+
+## 🧰 Tech stack
+
+`Apache Spark` · `Delta Lake` · `Lakeflow Spark Declarative Pipelines` · `Auto Loader` · `Unity Catalog` · `PySpark` · `SQL` · `Databricks Free Edition`
