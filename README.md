@@ -1,3 +1,53 @@
+# NYC Taxi Analytics on Databricks
+
+An incremental Spark pipeline that turns NYC taxi CSV batches into validated, governed analytics tables on Databricks.
+
+## Overview
+
+This project demonstrates a small medallion pipeline using Lakeflow Spark Declarative Pipelines, Auto Loader, and Unity Catalog. It simulates daily file arrivals from Databricks' sample taxi data and serves daily KPIs and the busiest pickup ZIP codes.
+
+## Pipeline
+
+```text
+CSV batches → Auto Loader → Bronze → Silver quality checks → Gold KPI views
+```
+
+The pipeline keeps raw records in Bronze, casts and validates data in Silver, and builds daily KPI and top-pickup-ZIP views in Gold.
+
+## Results
+
+- Auto Loader reads only newly added files on the incremental run.
+- Three deliberately invalid rows are dropped by Silver expectations; rows with an unknown pickup ZIP are flagged but retained.
+- Gold views provide daily trip, revenue, and fare metrics, plus the top 10 pickup ZIP codes.
+
+These are results reported by the project walkthrough, not production-scale benchmarks. The source data is a small 2016 sample.
+
+## Quick start
+
+1. Import the repository into a Databricks workspace as a Git folder.
+2. Run `lab/00_setup.py` to create the catalog objects and initial CSV batch.
+3. Create an ETL pipeline with `lab/pipeline/nyc_taxi_pipeline.py` as its source and run it.
+4. Run `lab/02_new_data_arrives.py`, rerun the pipeline, and inspect the Silver expectations and Gold views.
+
+The notebooks use Databricks-specific compute and Unity Catalog. The optional `lab/99_reset.py` script restores the lab to its initial state.
+
+## Project files
+
+- `lab/01_spark_under_the_hood.py` — Spark execution, lazy evaluation, and query plans.
+- `lab/03_unity_catalog.sql` — inspect tables, expectations, grants, and lineage.
+- `lab/pipeline/nyc_taxi_pipeline.py` — declarative Bronze, Silver, and Gold pipeline.
+
+## Limitations
+
+The sample is intentionally small and ZIP-level. Production scheduling, alerting, automated tests, and CI/CD are not included.
+
+## Tech stack
+
+Apache Spark · Lakeflow Spark Declarative Pipelines · Auto Loader · Delta Lake · Unity Catalog · PySpark · SQL
+
+<details>
+<summary>Original detailed guide</summary>
+
 # NYC Taxi Analytics on Databricks 🚕
 
 **End-to-end data engineering project**: raw CSV trip files arrive every day → they are ingested incrementally, validated, and served as governed, business-ready tables. Built with **Apache Spark**, **Lakeflow Spark Declarative Pipelines** (Auto Loader, medallion architecture) and **Unity Catalog** on Databricks.
@@ -76,3 +126,5 @@ Everything runs on serverless compute, so it works with the free **Databricks Fr
 ## 🧰 Tech stack
 
 `Apache Spark` · `Delta Lake` · `Lakeflow Spark Declarative Pipelines` · `Auto Loader` · `Unity Catalog` · `PySpark` · `SQL` · `Databricks Free Edition`
+
+</details>
